@@ -414,6 +414,17 @@ def generate_report(
             lines.append("## 持仓盈亏")
             lines.append(f"入场 {position.entry_date} {position.contract} @ {entry:.0f}，"
                          f"{cur_label}，浮盈 {pnl_pct:+.1f}%")
+            # 月间贴水绝对值（12-07 加，观察贴水大小；与 roll_yield 同锚——
+            # 交割周锚切后口径自动变为 下月−再下一张）
+            legs = metrics.get("roll_legs") or {}
+            near, far = legs.get("near"), legs.get("far")
+            if near and far:
+                spread = near["close"] - far["close"]
+                shifted = metrics.get("roll_anchor_shifted")
+                pair = (f"{near['symbol']} − {far['symbol']}"
+                        if "symbol" in near else "锚近月 − 锚远月")
+                tag = "（锚已切：下月−再下一张）" if shifted else "（当月−下月）"
+                lines.append(f"月间贴水：{pair} = **{spread:+.0f} 点**{tag}")
             lines.append("")
 
     lines.append("## 估值面板")
