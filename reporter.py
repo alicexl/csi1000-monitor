@@ -425,6 +425,11 @@ def generate_report(
                         if "symbol" in near else "锚近月 − 锚远月")
                 tag = "（锚已切：下月−再下一张）" if shifted else "（当月−下月）"
                 lines.append(f"月间贴水：{pair} = **{spread:+.0f} 点**{tag}")
+                hist = metrics.get("calendar_spread_hist") or {}
+                if hist.get("med_all") is not None:
+                    lines.append(f"> 历史月差中位：全史 {hist['med_all']:+.0f} 点"
+                                 f"｜近20日 {hist['med_20d']:+.0f} 点"
+                                 f"（n={hist['n']} 日，自 2026-07；切约时点参考）")
             lines.append("")
 
     lines.append("## 估值面板")

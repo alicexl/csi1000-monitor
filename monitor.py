@@ -711,6 +711,23 @@ def _build_metrics(conn, position: Position | None = None) -> dict:
     pe_ttm_pct = compute_pct_for_windows(history, latest, "pe_ttm", PCT_WINDOWS)
     pb_pct = compute_pct_for_windows(history, latest, "pb", PCT_WINDOWS)
 
+    # 月间贴水历史（12-07 加，切约参考）：逐日梯子前两张（按到期）收盘差序列 → 中位数。
+    # 口径=锚近月−锚远月，与 roll_yield 同锚；序列混交割相位（非仅切约日），作水平参照非精确定价
+    spreads = []
+    for d, in conn.execute(
+            "SELECT DISTINCT date FROM daily_contracts ORDER BY date"):
+        ladder = conn.execute(
+            "SELECT close FROM daily_contracts WHERE date=? "
+            "ORDER BY days_to_expire", (d,)).fetchall()
+        if len(ladder) >= 2 and ladder[0][0] and ladder[1][0]:
+            spreads.append((d, ladder[0][0] - ladder[1][0]))
+    vals = [s for _, s in spreads]
+    _cs_hist = {
+        "n": len(vals),
+        "med_all": sorted(vals)[len(vals) // 2] if vals else None,
+        "med_20d": (lambda v: sorted(v)[len(v) // 2] if v else None)(vals[-20:]),
+    }
+
     pe_ttm = latest.get("pe_ttm") or 0
     pb = latest.get("pb") or 0
     close = latest.get("close") or 0
@@ -739,6 +756,9 @@ def _build_metrics(conn, position: Position | None = None) -> dict:
 
     # 贴水覆盖性（持有 1 年的展期贴水 vs PB 杀跌跌幅，辅助决策）
     metrics["discount_coverage"] = _compute_discount_coverage(contracts, bottom_trend)
+
+    # 月间贴水历史中位（切约参考，12-07 加）
+    metrics["calendar_spread_hist"] = _cs_hist
 
     # 资金测算（1 手 IM：名义价值/保证金/下跌补缴，空仓按现价假设开仓，持仓按入场价）
     base_price = close
