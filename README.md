@@ -369,8 +369,11 @@ cutoff 用今日午夜（不是 `now()`），避免下午跑时把今天 00:00 �
 | `status` | 一行快速查当前信号（**离线**，只读 DB，不预扣网络）|
 | `open <contract> <entry_price> [entry_date]` | 开仓：用户手动录入实际仓位信息（合约/入场价/日期）到 DB |
 | `close` | 平仓：清空持仓 |
+| `roll <from_contract> <exit_price> <to_contract> <entry_price> [roll_date]` | 切约：记录切约历史（roll_history 表，含本次展期价差）+ 持仓切到新合约 |
 
 `open`/`close` 是给用户记录**实际开仓行为**的，必须手动执行——工具不会自动下单。开仓后 `run` 会自动在报告里显示持仓盈亏（入场价 vs 当前价）。
+
+**切约用 `roll` 而非 `open`**：`roll` 一步完成「历史追加 + 持仓更新」，且历史累计不丢（`position` 表是单行覆盖式，`open` 会抹掉旧合约信息）。报告持仓段会显示累计切约贴水（逐次展期实吃点数 vs 理论月差中位）。例：`python monitor.py roll IM2612 6140 IM2701 6080 2026-12-16`。
 
 ---
 

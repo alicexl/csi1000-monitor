@@ -10,7 +10,7 @@ from db import (
     init_db, upsert_valuation, upsert_contract, insert_signal,
     query_latest_valuation, query_valuation_history,
     query_contracts_by_date,
-    load_position, save_position,
+    load_position, save_position, insert_roll, load_rolls,
 )
 from data_fetcher import fetch_valuation, fetch_daily_contracts, fetch_otm_call
 from signals import evaluate, Thresholds, Position
@@ -760,6 +760,13 @@ def _build_metrics(conn, position: Position | None = None) -> dict:
     # 月间贴水历史中位（切约参考，12-07 加）
     metrics["calendar_spread_hist"] = _cs_hist
 
+    # 切约历史累计（12-16 加：实盘逐次展期吃到的点数，与理论月差中位对照）
+    rolls = load_rolls(conn)
+    if rolls:
+        total = sum(r["roll_points"] for r in rolls)
+        metrics["roll_total"] = {"points": total, "count": len(rolls),
+                                 "last": rolls[-1]}
+
     # 资金测算（1 手 IM：名义价值/保证金/下跌补缴，空仓按现价假设开仓，持仓按入场价）
     base_price = close
     base_label = "现价"
@@ -901,6 +908,35 @@ def cmd_close(args) -> int:
     return 0
 
 
+def cmd_roll(args) -> int:
+    """切约：记录 roll_history（含本次展期价差）+ 更新持仓到新合约。"""
+    conn = init_db(DB_PATH)
+    roll_date = args.roll_date or date.today().isoformat()
+    roll_points = args.exit_price - args.entry_price
+    insert_roll(conn, {
+        "roll_date": roll_date,
+        "from_contract": args.from_contract,
+        "exit_price": args.exit_price,
+        "to_contract": args.to_contract,
+        "entry_price": args.entry_price,
+        "roll_points": roll_points,
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+    })
+    save_position(conn, {
+        "status": "holding",
+        "contract": args.to_contract,
+        "entry_date": roll_date,
+        "entry_price": args.entry_price,
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+    })
+    total = sum(r["roll_points"] for r in load_rolls(conn))
+    print(f"[OK] 已切约: {args.from_contract} @ {args.exit_price:.0f} → "
+          f"{args.to_contract} @ {args.entry_price:.0f}（{roll_date}）")
+    print(f"     本次展期 {roll_points:+.0f} 点｜历史累计 {total:+.0f} 点")
+    conn.close()
+    return 0
+
+
 def main() -> int:
     # Windows 控制台默认 GBK 编码，无法输出 emoji；status_line 和报告里的 emoji 需要 UTF-8
     if hasattr(sys.stdout, "reconfigure"):
@@ -920,6 +956,13 @@ def main() -> int:
 
     sub.add_parser("close", help="平仓")
 
+    p_roll = sub.add_parser("roll", help="切约：记录切约历史（含展期价差）+ 更新持仓")
+    p_roll.add_argument("from_contract", help="平掉的旧合约，如 IM2612")
+    p_roll.add_argument("exit_price", type=float, help="旧合约卖出价")
+    p_roll.add_argument("to_contract", help="新开合约，如 IM2701")
+    p_roll.add_argument("entry_price", type=float, help="新合约买入价")
+    p_roll.add_argument("roll_date", nargs="?", help="切约日期 YYYY-MM-DD（默认今天）")
+
     args = parser.parse_args()
     if args.cmd == "run":
         return cmd_run()
@@ -929,6 +972,8 @@ def main() -> int:
         return cmd_open(args)
     if args.cmd == "close":
         return cmd_close(args)
+    if args.cmd == "roll":
+        return cmd_roll(args)
     return 1
 
 

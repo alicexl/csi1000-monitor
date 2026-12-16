@@ -53,6 +53,17 @@ CREATE TABLE IF NOT EXISTS position (
     updated_at  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS roll_history (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    roll_date     TEXT NOT NULL,
+    from_contract TEXT NOT NULL,
+    exit_price    REAL NOT NULL,
+    to_contract   TEXT NOT NULL,
+    entry_price   REAL NOT NULL,
+    roll_points   REAL NOT NULL,
+    created_at    TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_valuation_date ON daily_valuation(date);
 CREATE INDEX IF NOT EXISTS idx_contracts_date ON daily_contracts(date);
 CREATE INDEX IF NOT EXISTS idx_signals_date ON signals(date);
@@ -191,3 +202,23 @@ def save_position(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
         row,
     )
     conn.commit()
+
+
+def insert_roll(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
+    """记录一次切约（roll_history 追加，不覆盖）。roll_points = 卖出价 − 买入价。"""
+    cur = conn.execute(
+        "INSERT INTO roll_history "
+        "(roll_date, from_contract, exit_price, to_contract, entry_price, "
+        " roll_points, created_at) "
+        "VALUES (:roll_date, :from_contract, :exit_price, :to_contract, "
+        "        :entry_price, :roll_points, :created_at)",
+        row,
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def load_rolls(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """全部切约记录（按日期升序）。"""
+    cur = conn.execute("SELECT * FROM roll_history ORDER BY roll_date, id")
+    return [dict(r) for r in cur.fetchall()]

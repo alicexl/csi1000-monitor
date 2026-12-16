@@ -414,6 +414,14 @@ def generate_report(
             lines.append("## 持仓盈亏")
             lines.append(f"入场 {position.entry_date} {position.contract} @ {entry:.0f}，"
                          f"{cur_label}，浮盈 {pnl_pct:+.1f}%")
+            # 切约历史累计（12-16 加：逐次展期实吃点数 vs 理论月差中位）
+            rt = metrics.get("roll_total")
+            if rt:
+                avg = rt["points"] / rt["count"]
+                lines.append(f"累计切约贴水：**{rt['points']:+.0f} 点**"
+                             f"（{rt['count']} 次切约，均值 {avg:+.0f} 点/次；"
+                             f"上次 {rt['last']['roll_date']} "
+                             f"{rt['last']['from_contract']}→{rt['last']['to_contract']}）")
             # 月间贴水绝对值（12-07 加，观察贴水大小；与 roll_yield 同锚——
             # 交割周锚切后口径自动变为 下月−再下一张）
             legs = metrics.get("roll_legs") or {}

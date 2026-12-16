@@ -10,17 +10,18 @@ from db import (
     init_db, upsert_valuation, upsert_contract,
     insert_signal, query_latest_valuation, query_valuation_history,
     query_contracts_by_date,
-    load_position, save_position,
+    load_position, save_position, insert_roll, load_rolls,
     SCHEMA,
 )
 
 
 class TestSchema(unittest.TestCase):
-    def test_schema_contains_four_tables(self):
+    def test_schema_contains_five_tables(self):
         self.assertIn("daily_valuation", SCHEMA)
         self.assertIn("daily_contracts", SCHEMA)
         self.assertIn("signals", SCHEMA)
         self.assertIn("position", SCHEMA)
+        self.assertIn("roll_history", SCHEMA)
 
 
 class TestPositionCRUD(unittest.TestCase):
@@ -70,6 +71,47 @@ class TestPositionCRUD(unittest.TestCase):
         # 验证只有 1 行
         cnt = self.conn.execute("SELECT COUNT(*) FROM position").fetchone()[0]
         self.assertEqual(cnt, 1)
+
+
+class TestRollHistory(unittest.TestCase):
+    def setUp(self):
+        self._fd, self.path = tempfile.mkstemp(suffix=".db")
+        os.close(self._fd)
+        self.conn = init_db(Path(self.path))
+
+    def tearDown(self):
+        self.conn.close()
+        os.unlink(self.path)
+
+    def _roll(self, roll_date, frm, exit_p, to, entry_p):
+        return insert_roll(self.conn, {
+            "roll_date": roll_date,
+            "from_contract": frm,
+            "exit_price": exit_p,
+            "to_contract": to,
+            "entry_price": entry_p,
+            "roll_points": exit_p - entry_p,
+            "created_at": "2026-12-16T21:00:00",
+        })
+
+    def test_empty_returns_empty_list(self):
+        """空表返回空列表（非 None）"""
+        self.assertEqual(load_rolls(self.conn), [])
+
+    def test_insert_appends_not_replaces(self):
+        """切约历史追加不覆盖——与 position 单行行为相反"""
+        self._roll("2026-12-16", "IM2612", 6140.0, "IM2701", 6080.0)
+        self._roll("2027-01-14", "IM2701", 6200.0, "IM2703", 6150.0)
+        rolls = load_rolls(self.conn)
+        self.assertEqual(len(rolls), 2)
+        # 按日期升序
+        self.assertEqual(rolls[0]["from_contract"], "IM2612")
+        self.assertEqual(rolls[1]["from_contract"], "IM2701")
+        # roll_points 由调用方算好存入
+        self.assertAlmostEqual(rolls[0]["roll_points"], 60.0)
+        self.assertAlmostEqual(rolls[1]["roll_points"], 50.0)
+        # 累计口径
+        self.assertAlmostEqual(sum(r["roll_points"] for r in rolls), 110.0)
 
 
 class TestValuationCRUD(unittest.TestCase):

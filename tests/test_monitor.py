@@ -9,9 +9,10 @@ from unittest.mock import patch
 
 from monitor import (
     _extract_signal_metrics, _target_trade_date, _load_position,
-    cmd_open, cmd_close, _compute_expected_return, _window_median,
+    cmd_open, cmd_close, cmd_roll, _compute_expected_return, _window_median,
     _next_quarter_discount, _compute_discount_coverage, _compute_capital,
 )
+from db import load_rolls
 from db import init_db, load_position
 
 
@@ -384,6 +385,28 @@ class TestPositionPersistence(unittest.TestCase):
         pos = _load_position(conn)
         self.assertEqual(pos.contract, "IM2609")
         self.assertAlmostEqual(pos.entry_price, 6800.0)
+        conn.close()
+
+    def test_cmd_roll_records_history_and_updates_position(self):
+        """roll 一步到位：历史追加 + 持仓切到新合约"""
+        class Args:
+            from_contract = "IM2612"
+            exit_price = 6140.0
+            to_contract = "IM2701"
+            entry_price = 6080.0
+            roll_date = "2026-12-16"
+        rc = cmd_roll(Args())
+        self.assertEqual(rc, 0)
+        conn = init_db(Path(self.path))
+        pos = _load_position(conn)
+        self.assertEqual(pos.status, "holding")
+        self.assertEqual(pos.contract, "IM2701")
+        self.assertAlmostEqual(pos.entry_price, 6080.0)
+        self.assertEqual(pos.entry_date, "2026-12-16")
+        rolls = load_rolls(conn)
+        self.assertEqual(len(rolls), 1)
+        self.assertAlmostEqual(rolls[0]["roll_points"], 60.0)
+        self.assertEqual(rolls[0]["from_contract"], "IM2612")
         conn.close()
 
 
